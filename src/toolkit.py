@@ -72,7 +72,7 @@ def evaluate_model(
     """Evalua un modelo con k-fold cross-validation devolviendo la media y el
     desvio para cada metrica.
 
-    Soporta tanto modelos de clasificacion (predecir un etiqueta o categoria) 
+    Soporta tanto modelos de clasificacion (predecir una etiqueta o categoria) 
     como modelos de regresion (predecir un numero continuo). Las metricas por
     defecto segun el tipo de modelo son:
     - Clasificacion: accuracy, f1 y roc_auc (metricas de cuantos aciertos)
@@ -100,6 +100,7 @@ def evaluate_model(
     --------
     pandas.DataFrame
         Tabla con el nombre de cada metrica y su media y desviacion estandar.
+        Nota: las metricas de error como RMSE y MAE se devuelven en positivo.
         Ejemplo: `resultados.loc["accuracy", "mean"]`.
     """
 
@@ -112,9 +113,8 @@ def evaluate_model(
         # Se define el scoring por defecto segun si es binaria o no.
         # Tanto f1 como roc_auc estan pensadas para casos binarios (una sola clase positiva).
         # En caso de tener mas de 2 clases, se usa:
-        # - f1_weighted: f1 por cada clase y luego lo promedia poderandolo por clase 
-        # - roc_auc_ovr: AUC de cada clase contra todas las demas (one vs rest)
-        #  y luego lo promedia poderandolo por clase
+        # - f1_weighted: f1 por cada clase y luego lo promedia ponderandolo por clase. 
+        # - roc_auc_ovr: AUC de cada clase contra todas las demas (one vs rest) y luego los promedia.
         is_binary = len(np.unique(y)) == 2
         default_scoring = (
             {"accuracy": "accuracy", "f1": "f1", "roc_auc": "roc_auc"}
@@ -191,7 +191,7 @@ def evaluate_model(
         if isinstance(scorer, str) and scorer.startswith("neg_"):
             fold_scores = -fold_scores
 
-        # Finalmente le calculamos la media y el error estandar a los resultados de cada fold.
+        # Finalmente le calculamos la media y el desvio estandar a los resultados de cada fold.
         rows.append(
             {
                 "metric": name,
