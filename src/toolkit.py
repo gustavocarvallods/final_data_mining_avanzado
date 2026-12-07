@@ -6,7 +6,21 @@ notebooks de los Ej. 1-9 y los pipelines integradores del Ej. 10 puedan
 importarlas sin romper compatibilidad.
 """
 
+import numpy as np
+import pandas as pd
+from sklearn.base import is_classifier, is_regressor
+from sklearn.model_selection import KFold, StratifiedKFold, cross_validate
+
 DEFAULT_RANDOM_STATE = 42
+
+# Diccionario de metricas, mapea el nombre corto de una metrica al nombre 
+# interno que usa scikit-learn, ej: "rmse" -> "neg_root_mean_squared_error"
+_SCORING_ALIASES = {
+    "rmse": "neg_root_mean_squared_error",
+    "mae": "neg_mean_absolute_error",
+    "mse": "neg_mean_squared_error",
+    "auc": "roc_auc",
+}
 
 
 def plot_learning_curves(
@@ -55,24 +69,28 @@ def evaluate_model(
     k=5,
     random_state=DEFAULT_RANDOM_STATE,
 ):
-    """Evalua un modelo con k-fold cross-validation y resume media y desvio.
+    """Evalua un modelo con k-fold cross-validation devolviendo la media y el
+    desvio para cada metrica.
 
-    Soporta tanto clasificacion (usa StratifiedKFold y por defecto calcula
-    accuracy, f1 y roc_auc) como regresion (usa KFold y por defecto calcula
-    rmse, mae y r2).
-    Responsable: Integrante 1 (Ej. 4, reutilizada en Ej. 7, Ej. 8 y Ej. 10).
+    Soporta tanto modelos de clasificacion (predecir un etiqueta o categoria) 
+    como modelos de regresion (predecir un numero continuo). Las metricas por
+    defecto segun el tipo de modelo son:
+    - Clasificacion: accuracy, f1 y roc_auc (metricas de cuantos aciertos)
+    - Regresion: rmse, mae y r2 (metricas de que tan lejos estan los valores predichos)
+
+    Responsable: Integrante 1 (Ej. 4).
 
     Parametros
     ----------
     model : estimator o Pipeline
         Estimador o Pipeline de scikit-learn a evaluar.
     X : array-like o pandas.DataFrame
-        Matriz de variables predictoras.
+        Variables predictoras.
     y : array-like o pandas.Series
         Variable objetivo.
     metrics : list[str] o dict, opcional
-        Metricas a calcular con `cross_validate`. Si es None, selecciona un
-        conjunto estandar segun si la tarea es clasificacion o regresion.
+        Metricas a calcular. Si es None, selecciona un conjunto default
+        segun el tipo de modelo.
     k : int, opcional
         Numero de folds para validacion cruzada (default: 5).
     random_state : int, opcional
@@ -81,10 +99,110 @@ def evaluate_model(
     Devuelve
     --------
     pandas.DataFrame
-        Tabla indexada por nombre de metrica con columnas `["mean", "std"]`.
-        Ejemplo de acceso: `resultados.loc["accuracy", "mean"]`.
+        Tabla con el nombre de cada metrica y su media y desviacion estandar.
+        Ejemplo: `resultados.loc["accuracy", "mean"]`.
     """
-    raise NotImplementedError
+
+    # Verifica si el modelo dado es un clasificador (predice etiqueta) o un regresor (predice un numero).
+    if is_classifier(model):
+        # En el caso que sea un clasificador, se estratifica, es decir que 
+        # se conserva la proporcion de clases (o etiquetas) en cada una de las particiones.
+        cv = StratifiedKFold(n_splits=k, shuffle=True, random_state=random_state)
+
+        # Se define el scoring por defecto segun si es binaria o no.
+        # Tanto f1 como roc_auc estan pensadas para casos binarios (una sola clase positiva).
+        # En caso de tener mas de 2 clases, se usa:
+        # - f1_weighted: f1 por cada clase y luego lo promedia poderandolo por clase 
+        # - roc_auc_ovr: AUC de cada clase contra todas las demas (one vs rest)
+        #  y luego lo promedia poderandolo por clase
+        is_binary = len(np.unique(y)) == 2
+        default_scoring = (
+            {"accuracy": "accuracy", "f1": "f1", "roc_auc": "roc_auc"}
+            if is_binary
+            else {
+                "accuracy": "accuracy",
+                "f1_weighted": "f1_weighted",
+                "roc_auc_ovr": "roc_auc_ovr",
+            }
+        )
+    elif is_regressor(model):
+        # En caso que sea un regresor no tenemos que estratificar, directamente
+        # hacemos KFold con mezcla (shuffle)
+        cv = KFold(n_splits=k, shuffle=True, random_state=random_state)
+
+        # Se define el scoring por defecto para regresion
+        default_scoring = {
+            "rmse": "neg_root_mean_squared_error",
+            "mae": "neg_mean_absolute_error",
+            "r2": "r2",
+        }
+    else:
+        # Si el modelo no es un clasificador ni un regresor, tiramos un error.
+        raise ValueError(
+            "El modelo dado no es un clasificador ni un regresor de scikit-learn."
+        )
+
+    # Normalizamos `metrics` siempre a un diccionario {nombre_visible: scorer_sklearn}
+    if metrics is None:
+        # Si no se le pasa metrics a la funcion, usamos las metricas por default
+        scoring = default_scoring
+    elif isinstance(metrics, dict):
+        # Si se le pasa metrics lo usamos. Como es un diccionario respetamos los nombres
+        # elegidos por el usuario.
+        # Tambien se normaliza el nombre de la metrica, si esta definida en _SCORING_ALIASES,
+        # de lo contrario usa el mismo nombre dado.
+        scoring = {
+            name: _SCORING_ALIASES.get(scorer, scorer)
+            for name, scorer in metrics.items()
+        }
+    else:
+        # Si se le pasa metrics como una lista o string, lo convertimos a un diccionario.
+        metric_list = [metrics] if isinstance(metrics, str) else list(metrics)
+        scoring = {}
+        for m in metric_list:
+            # De igual manera normaliza el nombre de la metrica
+            scorer = _SCORING_ALIASES.get(m, m)
+            # En el caso que el usuario pase el nombre de la metrica en negativo 
+            # (ejemplo neg_root_mean_squared_error), le sacamos el prefijo "neg_" 
+            # porque al final le invertimos el signo.
+            display_name = m[4:] if isinstance(m, str) and m.startswith("neg_") else m
+            scoring[display_name] = scorer
+
+    # Usamos la funcion cross_validate para evaluar el modelo con cross validation 
+    # segun las metricas dadas en scoring y devolvemos los resultados.
+    cv_results = cross_validate(
+        model,
+        X,
+        y,
+        cv=cv,
+        scoring=scoring,
+        return_train_score=False, # No nos interesa los scores de entrenamiento
+    )
+
+    rows = []
+    # Iteramos cada item de las metricas (scoring) y por cada una de ellas devolvemos 
+    # la media y el desvio estandar.
+    for name, scorer in scoring.items():
+        # cross_validate devuelve un diccionario donde cada clave (segun el nombre del scoring dado) 
+        # tiene un array con los K (cantidad de folds) resultados. 
+        fold_scores = cv_results[f"test_{name}"]
+        # Como scikit-learn devuelve metricas de error en negativo ("mas alto = mejor"),
+        # le invertimos el signo para devolver errores positivos.
+        if isinstance(scorer, str) and scorer.startswith("neg_"):
+            fold_scores = -fold_scores
+
+        # Finalmente le calculamos la media y el error estandar a los resultados de cada fold.
+        rows.append(
+            {
+                "metric": name,
+                "mean": float(np.mean(fold_scores)),
+                "std": float(np.std(fold_scores)),
+            }
+        )
+
+    # Convertimos el resultado en un dataframe de pandas y lo devolvemos, lo indexamos
+    # por el nombre de la metrica para facilitar la lectura de la tabla.
+    return pd.DataFrame(rows).set_index("metric")
 
 
 def explore_2d(X, labels=None, random_state=DEFAULT_RANDOM_STATE):
