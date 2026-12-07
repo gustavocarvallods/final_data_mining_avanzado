@@ -13,6 +13,7 @@ Repositorio del trabajo práctico integrador de la materia **Data Mining Avanzad
 │   ├── __init__.py
 │   └── toolkit.py      # Funciones compartidas del pipeline
 ├── .gitignore
+├── .python-version     # Versión de Python utilizada (3.12)
 ├── requirements.txt    # Dependencias del entorno (fijar versiones al cierre)
 └── README.md
 ```
@@ -28,17 +29,25 @@ Repositorio del trabajo práctico integrador de la materia **Data Mining Avanzad
 
 ## Instalación
 
-1. Crear y activar un entorno virtual (acordar la misma versión de Python entre los 4 integrantes, por ejemplo Python 3.11 o 3.12):
+El proyecto utiliza **Python 3.12** (fijado en `.python-version`).
+
+1. Crear y activar el entorno virtual con Python 3.12:
 
 ```bash
-python3 -m venv .venv
+# Con python3.12 estándar
+python3.12 -m venv .venv
 source .venv/bin/activate  # En Windows: .venv\Scripts\activate
+
+# Alternativa con uv (lee automáticamente .python-version)
+uv venv .venv
+source .venv/bin/activate
 ```
 
 2. Instalar las dependencias:
 
 ```bash
 pip install -r requirements.txt
+# O con uv: uv pip install -r requirements.txt
 ```
 
 ## Ejecución e imports desde notebooks
