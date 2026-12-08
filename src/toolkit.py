@@ -1,14 +1,21 @@
-"""Funciones reutilizables del pipeline de Machine Learning (DMA 2026).
+"""Funciones reutilizables del pipeline de Machine Learning.
 
-Cada integrante implementa las funciones correspondientes a sus ejercicios
-respetando las firmas y los tipos de retorno definidos aca, para que los
-notebooks de los Ej. 1-9 y los pipelines integradores del Ej. 10 puedan
-importarlas sin romper compatibilidad.
+Cada integrante debe implementar las funciones correspondientes a sus ejercicios.
+
+Importante: 
+- Respetar el contrato de la funcion, es decir respetar los argumentos
+que recibe, el tipo de estos, al igual que el tipo de retorno (lo que devuelve), ya
+que estas funciones seran reutilizadas en varios lugares.
+- No modifique funciones ya implementadas por otro integrante
+- Documente su codigo con docstrings, la documentacion inicial es una referencia, modifiquela 
+si lo considera necesario, sin romper el contrato de la funcion.
 """
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from sklearn.base import is_classifier, is_regressor
+from sklearn.inspection import permutation_importance
 from sklearn.model_selection import KFold, StratifiedKFold, cross_validate
 
 DEFAULT_RANDOM_STATE = 42
@@ -94,7 +101,7 @@ def evaluate_model(
     k : int, opcional
         Numero de folds para validacion cruzada (default: 5).
     random_state : int, opcional
-        Semilla fija para las particiones de CV (default: 42).
+        Semilla a usar para las particiones de CV (default: 42).
 
     Devuelve
     --------
@@ -268,35 +275,141 @@ def explain_model(
     scoring=None,
     n_repeats=10,
     random_state=DEFAULT_RANDOM_STATE,
+    top_n=None,
+    title=None,
 ):
-    """Calcula importancia por permutacion y genera un grafico de barras ordenado.
+    """Calcula la importancia de cada variable por permutacion y genera un grafico de barras ordenado.
 
-    Funciona con modelos sueltos o con objetos `Pipeline` (en cuyo caso mide la
-    importancia sobre las variables de entrada originales de `X_test`).
+    Se mezclan al azar los valores de cada variable (columna) por separado, esto rompe la relacion
+    entre esa variable y el target (valor a predecir), luego evalua cuanto empeoro el desempeño del 
+    modelo, si empeoro mucho significa que esa variable era importante para el modelo.
+
     Responsable: Integrante 1 (Ej. 7 y Ej. 10).
 
     Parametros
     ----------
     model : estimator o Pipeline
-        Modelo ya entrenado compatible con scikit-learn.
+        Estimador o Pipeline de scikit-learn.
     X_test : array-like o pandas.DataFrame
         Variables predictoras del conjunto de prueba.
     y_test : array-like o pandas.Series
-        Valores reales de la variable objetivo en prueba.
-    scoring : str o callable, opcional
-        Metrica usada para medir la caida de desempeno al permutar cada
-        variable; si es None usa el score por defecto del modelo.
+        Variable objetivo del conjunto de prueba.
+    scoring : str, opcional
+        Metrica a usar para medir la caida del desempeño. Por default
+        usa `R2` si el modelo es de regresion o `accuracy` si es de clasificacion.
+        Acepta alias como "rmse", "mae" y "auc".
     n_repeats : int, opcional
-        Cantidad de repeticiones por variable en `permutation_importance`
-        (default: 10).
+        Cantidad de permutaciones aleatorias que hace por variable (default: 10)
     random_state : int, opcional
-        Semilla fija para las permutaciones (default: 42).
+        Semilla a usar para las permutaciones (default: 42).
+    top_n : int, opcional
+        Cantidad maxima de variables a graficar, por default grafica todas.
+        La tabla devuelta siempre tiene todas las variables.
+    title : str, opcional
+        Titulo para el grafico.
 
     Devuelve
     --------
     tuple[matplotlib.figure.Figure, pandas.DataFrame]
-        - `fig`: grafico de barras horizontales ordenado por importancia media.
-        - `importances_df`: tabla ordenada con columnas
+        - `fig`: grafico de barras horizontales ordenado de mayor a menor importancia de variables.
+        - `importances_df`: tabla ordenada de mayor a menor, con el nombre de la variable ("feature"),
+            la media ("importance_mean") y el desvio estandar ("importance_std") de la importancia de la variable. 
           `["feature", "importance_mean", "importance_std"]`.
     """
-    raise NotImplementedError
+
+    # Calculamos la metrica que se usara para medir la caida del desempeño.
+    if scoring is None:
+        # Clasificador, predice una etiqueta, scoring por default: "accuracy"
+        if is_classifier(model):
+            resolved_scoring = "accuracy"
+        # Regresor, predice un numero, scoring por default: "r2"
+        elif is_regressor(model):
+            resolved_scoring = "r2"
+        # Si el modelo no es un clasificador ni un regresor, tiramos un error.
+        else:
+            raise ValueError(
+                "El modelo dado no es un clasificador ni un regresor de scikit-learn."
+            )
+    else:
+        # Se normaliza el nombre de la metrica si esta definida en _SCORING_ALIASES, si no, se usa el nombre original
+        resolved_scoring = _SCORING_ALIASES.get(scoring, scoring) if isinstance(scoring, str) else scoring
+
+    # Aca simplemente buscamos los nombres de las columnas para que la tabla y el grafico sean mas legibles.
+    if hasattr(X_test, "columns"):
+        # Si X_test es un dataframe de Pandas usamos directamente el nombre de sus columnas.
+        feature_names = list(X_test.columns)
+    elif hasattr(model, "feature_names_in_"):
+        # Si X_test no es un dataframe de Pandas, buscamos los nombres de las columnas en el propio modelo.
+        feature_names = list(model.feature_names_in_)
+    else:
+        # Caso contrario, asignamos nombres genericos del tipo `feature_{i}`
+        feature_names = [f"feature_{i}" for i in range(np.asarray(X_test).shape[1])]
+
+    # Usamos la funcion permutation_importance para calcular la importancia de cada variable
+    # por permutacion.
+    perm = permutation_importance(
+        model,
+        X_test,
+        y_test,
+        scoring=resolved_scoring,
+        n_repeats=n_repeats,
+        random_state=random_state,
+    )
+
+    # Construimos el dataframe de variables ordenado por importancia promedio descendente, 
+    # de mayor a menor importancia.
+    importances_df = (
+        pd.DataFrame(
+            {
+                "feature": feature_names,
+                "importance_mean": perm.importances_mean, # Importancia media 
+                "importance_std": perm.importances_std, # Desvio estandar de la importancia
+            }
+        )
+        .sort_values("importance_mean", ascending=False) # Lo ordenamos
+        .reset_index(drop=True) # Como ordenamos las filas, tambien le pedimos que resete los indices con el nuevo orden
+    )
+
+    # Si el usuario paso el parametro top_n, solamente tomamos las primeras n filas para el grafico
+    plot_df = importances_df.head(top_n) if top_n is not None else importances_df
+
+    # `barh` dibuja desde abajo hacia arriba, es decir la variable mas importante estaria abajo,
+    # por ello invertimos el orden para que dibuje la variable mas importante arriba.
+    plot_df = plot_df.iloc[::-1]
+
+    # Calculamos de forma automatica el alto del grafico segun la cantidad de variables a graficar.
+    # Minimo 4 y sumamos 0.45 por cada variable y agregamos un 1.5 mas para el titulo.
+    fig_height = max(4.0, 0.45 * len(plot_df) + 1.5)
+    fig, ax = plt.subplots(figsize=(8.0, fig_height))
+
+    # Graficamos las barras horizontales usando ax.barh
+    ax.barh(
+        plot_df["feature"], # eje y
+        plot_df["importance_mean"], # eje x
+        xerr=plot_df["importance_std"], # desvio estandar como una linea horizontal (mas menos 1 desvio)
+        capsize=3, # rayas verticales en los extremos de la linea del desvio estandar
+        color="#2b6cb0", # azul
+        alpha=0.9, # transparencia
+    )
+
+    # Graficamos una linea de referencia en 0, todos los valores cercanos
+    # o menores a el, indican que al permutar esas variables el modelo NO
+    # empeoro su desempeño.
+    ax.axvline(
+        0.0, # en 0
+        color="#4a5568", # gris 
+        linestyle="--", 
+        linewidth=1.0
+    )
+
+    # Setea los labels de los ejes y el titulo del grafico.
+    metric_label = scoring if isinstance(scoring, str) else resolved_scoring
+    ax.set_xlabel(f"Caida media del desempeno al permutar ({metric_label})")
+    ax.set_ylabel("Variable")
+    ax.set_title(title or "Importancia de variables por permutacion")
+
+    ax.grid(axis="x", linestyle="--", alpha=0.35) # agrega lineas verticales de referencia
+    fig.tight_layout() # ajusta automaticamente los margenes para que nada haga overlap o quede cortado
+
+    # Devuelve el grafico y la tabla ordenada.
+    return fig, importances_df
