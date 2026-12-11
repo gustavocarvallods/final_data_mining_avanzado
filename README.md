@@ -22,7 +22,7 @@ Repositorio del trabajo práctico integrador de la materia **Data Mining Avanzad
 
 | Integrante | Ejercicios | Funciones en `src/toolkit.py` | Notebooks sugeridos en `notebooks/` |
 | --- | --- | --- | --- |
-| **Integrante 1** | Ej. 4, Ej. 7 y Ej. 10 (Ames House Prices) | `evaluate_model()`, `explain_model()` | `04_ej4_slt_validacion.ipynb`, `07_ej7_ensambles.ipynb`, `10b_ej10_ames_house_prices.ipynb` |
+| **Integrante 1**: _Gustavo Carvallo_ | Ej. 4, Ej. 7 y Ej. 10 (Ames House Prices) | `evaluate_model()`, `explain_model()` | `04_ej4_slt_validacion.ipynb`, `07_ej7_ensambles.ipynb`, `10b_ej10_ames_house_prices.ipynb` |
 | **Integrante 2** | Ej. 1, Ej. 2 y Ej. 10 (Adult Income + opc. DL) | `plot_learning_curves()` | `01_ej1_redes_neuronales.ipynb`, `02_ej2_arquitecturas_profundas.ipynb`, `10a_ej10_adult_income.ipynb` |
 | **Integrante 3** | Ej. 3, Ej. 5, Ej. 6 + cierre de docs/deps | `explore_2d()`, `profile_clusters()` | `03_ej3_svm.ipynb`, `05_ej5_reduccion_dim.ipynb`, `06_ej6_clustering.ipynb` |
 | **Integrante 4** | Ej. 8, Ej. 9 + tabla comparativa Ej. 10 y cierre PDF | *(reutiliza `evaluate_model()`)* | `08_ej8_algoritmos_geneticos.ipynb`, `09_ej9_supervivencia.ipynb` |
